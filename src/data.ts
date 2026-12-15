@@ -126,7 +126,7 @@ export const aboutData = {
                     link: "https://vimeo.com/488057651",
                 },
                 {
-                    text: "PONY5IBE -【They Said】ft 陳嫻靜 MV",
+                    text: "PONY5IBE -【They Said】ft 陳嫺靜 MV",
                 },
                 {
                     text: "台北電影節 Taipei Film Festival 片頭",
@@ -225,9 +225,9 @@ export const aboutData = {
     ],
     contacts: [
         {
-            text: "10x10x10w1000@gmail.com",
+            text: "hello@1000cheng.cc",
             icon: "/icons/social-mail.svg",
-            link: "mailto:10x10x10w1000@gmail.com",
+            link: "mailto:hello@1000cheng.cc",
         },
         // {
         //     text: "Instagram",

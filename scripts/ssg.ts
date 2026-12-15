@@ -1,10 +1,10 @@
 import { fileURLToPath } from 'url'
 import path, { dirname, join, resolve } from 'path'
 import fs from 'fs'
+import { createRequire } from 'module'
 import { build, createServer, type Manifest, type ManifestChunk } from 'vite'
 import React from 'react'
 import ReactDOMServer from 'react-dom/server'
-import { StaticRouter } from 'react-router-dom/server'
 import { type HelmetServerState } from 'react-helmet-async'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -103,6 +103,9 @@ async function main() {
     const appModule = await server.ssrLoadModule('/src/App') as AppModule
     const routesModule = await server.ssrLoadModule('/src/routes') as RoutesModule
     const App = appModule.default
+    // Vite SSR externalizes react-router-dom and loads its CommonJS build; load StaticRouter the same way
+    // so it shares the same react-router instance (and Router context) as App.
+    const { StaticRouter } = createRequire(import.meta.url)('react-router-dom') as typeof import('react-router-dom')
     const { routes } = routesModule
     
     await server.close();
