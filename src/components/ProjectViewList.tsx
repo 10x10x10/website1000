@@ -1,6 +1,7 @@
-import React from "react";
+import React, { useRef } from "react";
 import { Link } from "react-router-dom";
 import { Media } from "@1000website/shared";
+import HoverMedia from "@src/components/HoverMedia";
 import { projectMetadataList } from '@src/routes';
 import { ProjectMetadata, ProjectTag } from "@src/types/HeadMetadata";
 
@@ -46,6 +47,20 @@ function getProjects(
   return tagProjects;
 }
 
+function ProjectView({ proj }: { proj: ProjectEntry }) {
+  const linkRef = useRef<HTMLAnchorElement>(null);
+
+  return (
+    <Link to={routeToPath(proj.route)} ref={linkRef} className="project-view">
+      <Media link={proj.cover} classes={["cover"]} />
+      <HoverMedia link={proj.hover} targetRef={linkRef} />
+      <div className="title-container">
+        <h3 className="title">{proj.title}</h3>
+      </div>
+    </Link>
+  );
+}
+
 export default class ProjectViewList extends React.Component<ProjectViewListProps, ProjectViewListState> {
   constructor(props: ProjectViewListProps) {
     super(props);
@@ -69,13 +84,7 @@ export default class ProjectViewList extends React.Component<ProjectViewListProp
     return (
       <div className="project-view-container grid-c grid-c3 m-grid-c m-grid-c1">
         {showProjects.map((proj) => (
-          <Link to={routeToPath(proj.route)} key={proj.id} className="project-view">
-            <Media link={proj.cover} classes={["cover"]} />
-            <Media link={proj.hover} classes={["hover"]} position="absolute" enableLoading={false} />
-            <div className="title-container">
-              <h3 className="title">{proj.title}</h3>
-            </div>
-          </Link>
+          <ProjectView proj={proj} key={proj.id} />
         ))}
       </div>
     );

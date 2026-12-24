@@ -1,7 +1,7 @@
 import ProjectViewList from '@src/components/ProjectViewList'
 import Header from '@src/components/Header'
 import Footer from '@src/components/Footer'
-import { styled, mediaMap } from '@src/styles/stitchesStyles'
+import { styled, mediaMap } from '@1000website/shared'
 import { PageMetadata } from '@src/types/HeadMetadata';
 
 

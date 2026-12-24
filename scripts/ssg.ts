@@ -2,10 +2,11 @@ import { fileURLToPath } from 'url'
 import path, { dirname, join, resolve } from 'path'
 import fs from 'fs'
 import { createRequire } from 'module'
-import { build, createServer, type Manifest, type ManifestChunk } from 'vite'
+import { build, createServer, type Manifest } from 'vite'
 import React from 'react'
 import ReactDOMServer from 'react-dom/server'
 import { type HelmetServerState } from 'react-helmet-async'
+import { fillTemplate, renderAssets, renderSitemap } from './ssgHtml'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -43,20 +44,17 @@ type AppModule = {
 
 type RoutesModule = {
     routes: RouteConfig[]
+    routeErrors: string[]
 }
 
-function renderAssets(manifestEntry: ManifestChunk | null | undefined) {
-    if (!manifestEntry) return { css: '', preload: '', script: '' }
-    const css = (manifestEntry.css || [])
-        .map((file) => `<link rel="stylesheet" href="/${file}" />`)
-        .join('')
-    const preload = (manifestEntry.imports || [])
-        .map((file) => `<link rel="modulepreload" href="/${file}" />`)
-        .join('')
-    const script = manifestEntry.file
-        ? `<script type="module" src="/${manifestEntry.file}"></script>`
-        : ''
-    return { css, preload, script }
+type PageMetaModule = {
+    getPageUrl: (routePath: string) => string
+    isErrorRoute: (routePath: string) => boolean
+}
+
+type SharedModule = {
+    getCssText: () => string
+    resetCss: () => void
 }
 
 function renderHead(helmet: HelmetServerState | {}) {
@@ -91,7 +89,8 @@ async function main() {
     })
 
     const template = getHtmlTemplate()
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Manifest
+    const { css, preload, script } = renderAssets(manifest, 'index.html')
 
     const server = await createServer({
         root: projectRoot,
@@ -102,13 +101,19 @@ async function main() {
 
     const appModule = await server.ssrLoadModule('/src/App') as AppModule
     const routesModule = await server.ssrLoadModule('/src/routes') as RoutesModule
+    const { getPageUrl, isErrorRoute } = await server.ssrLoadModule('/src/lib/pageMeta') as PageMetaModule
+    const { getCssText, resetCss } = await server.ssrLoadModule('@1000website/shared') as SharedModule
     const App = appModule.default
     // Vite SSR externalizes react-router-dom and loads its CommonJS build; load StaticRouter the same way
     // so it shares the same react-router instance (and Router context) as App.
     const { StaticRouter } = createRequire(import.meta.url)('react-router-dom') as typeof import('react-router-dom')
-    const { routes } = routesModule
+    const { routes, routeErrors } = routesModule
     
     await server.close();
+
+    if (routeErrors.length > 0) {
+        throw new Error(`[SSG] ${routeErrors.length} route(s) are broken:\n${routeErrors.join('\n')}`)
+    }
 
     const routePaths = routes
         .map((route: RouteConfig) => route.path)
@@ -121,6 +126,7 @@ async function main() {
     let currentRouteCount = 0;
     for (const routePath of routePaths) {
         const helmetContext: HelmetContext = {}
+        resetCss()
         const appHtml = ReactDOMServer.renderToString(
             React.createElement(App, {
                 Router: StaticRouter,
@@ -131,21 +137,27 @@ async function main() {
 
         const helmet = helmetContext.helmet || {}
         const headHtml = renderHead(helmet)
-        const manifestEntry = manifest['index.html']
-        const { css, preload, script } = renderAssets(manifestEntry)
+        // Stitches adds its rules after the stylesheet in the browser; keep that order here.
+        const stitchesCss = `<style id="stitches">${getCssText()}</style>`
 
-        let html = template
-            .replace('{{app}}', appHtml)
-            .replace('{{head}}', `${headHtml}${css}${preload}`)
-            .replace('{{script}}', script)
+        const html = fillTemplate(template, {
+            app: appHtml,
+            head: `${headHtml}${css}${stitchesCss}${preload}`,
+            script,
+        })
 
         const outputPath = routePath === '/' ? join(outDir, 'index.html') : join(outDir, routePath.slice(1), 'index.html')
         fs.mkdirSync(dirname(outputPath), { recursive: true })
         fs.writeFileSync(outputPath, html, 'utf8')
+        // GitHub Pages shows the top-level 404.html for unknown URLs.
+        if (routePath === '/404') fs.writeFileSync(join(outDir, '404.html'), html, 'utf8')
 
         currentRouteCount++;
         log(`Generated (${currentRouteCount}/${totalRouteCount})\t${routePath}`)
     }
+
+    const pageUrls = routePaths.filter((routePath) => !isErrorRoute(routePath)).map(getPageUrl)
+    fs.writeFileSync(join(outDir, 'sitemap.xml'), renderSitemap(pageUrls), 'utf8')
 
     log(`SSG completed`)
     console.log('');

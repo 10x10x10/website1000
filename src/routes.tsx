@@ -4,6 +4,7 @@ import Project from "@src/components/Project"
 import { HeadMetadata, PageMetadata, ProjectMetadata } from "@src/types/HeadMetadata";
 import { PageModule, Page } from "@src/types/PageModule"
 import { renderTreeArray, parseProjectContent, safeParseProjectContent, type ProjectContent } from "@1000website/shared"
+import { getProjectDescription } from "@src/lib/pageMeta"
 import page404 from "../pages/404"
 
 function formatParseError(error: unknown): string {
@@ -51,7 +52,11 @@ function formatParseError(error: unknown): string {
   return formatIssue(error).join("\n")
 }
 
+// Broken routes are left out of the site. The build reads this list and fails instead of publishing without them.
+export const routeErrors: string[] = []
+
 function routeError(message: string) {
+  routeErrors.push(message)
   console.error(`\x1b[31m${message}\x1b[0m`)
 }
 
@@ -62,12 +67,13 @@ const Page404Component = page404.element;
 type RouteWrapperProps = {
   Component: React.ComponentType<{}>
   metadata: HeadMetadata
+  path: string
 }
 
-function RouteWrapper({ Component, metadata }: RouteWrapperProps) {
+function RouteWrapper({ Component, metadata, path }: RouteWrapperProps) {
   return (
     <>
-      {metadata ? <HeadMeta metadata={metadata} /> : null}
+      {metadata ? <HeadMeta metadata={metadata} path={path} /> : null}
       <Component />
     </>
   )
@@ -152,7 +158,7 @@ const createPageRoute = (filePath: string, mod: PageModule): PageRouteInfo | nul
     type: "page",
     path: routeFromFile,
     metadata: metadata as PageMetadata,
-    element: <RouteWrapper Component={component} metadata={metadata} />,
+    element: <RouteWrapper Component={component} metadata={metadata} path={routeFromFile} />,
   }
 }
 
@@ -179,15 +185,14 @@ const createProjectRoute = (filePath: string, mod: PageModule): ProjectRouteInfo
     type: "project",
     path: routeFromFile,
     metadata: metadata as ProjectMetadata,
-    element: <RouteWrapper Component={component} metadata={metadata} />,
+    element: <RouteWrapper Component={component} metadata={metadata} path={routeFromFile} />,
   }
 }
 
 const createJsonProjectRoute = (filePath: string, mod: { default: unknown }): ProjectRouteInfo | null => {
   const parseResult = safeParseProjectContent(mod.default);
   if (!parseResult.success) {
-    routeError(`[ROUTE] ${filePath} has invalid project content`);
-    routeError(formatParseError(parseResult.error));
+    routeError(`[ROUTE] ${filePath} has invalid project content\n${formatParseError(parseResult.error)}`);
     return null;
   }
 
@@ -210,7 +215,7 @@ const createJsonProjectRoute = (filePath: string, mod: { default: unknown }): Pr
     type: "project",
     path: routeFromFile,
     metadata,
-    element: <RouteWrapper Component={Component} metadata={metadata} />,
+    element: <RouteWrapper Component={Component} metadata={{ ...metadata, description: getProjectDescription(data.tree) }} path={routeFromFile} />,
   }
 }
 
@@ -254,7 +259,7 @@ export const routes: Array<RouteInfo> = [
     type: "page",
     path: "*",
     metadata: metadata404,
-    element: <RouteWrapper Component={Page404Component} metadata={metadata404} />,
+    element: <RouteWrapper Component={Page404Component} metadata={metadata404} path="*" />,
   },
 ]
 

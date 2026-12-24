@@ -1,14 +1,14 @@
 
 export const metaData = {
+    siteUrl: "https://1000cheng.cc",
     defaultProjectMetaData: {
         title: "1000 Cheng",
-        description: "I'm 1000 cheng, Yi-Chien Cheng, basd in Taipei,Taiwan and I'm passionate about make some trippy 3d motion graphics by Cinema 4d and  After Effects.",
+        description: "I'm 1000 cheng, Yi-Chien Cheng, based in Taipei,Taiwan and I'm passionate about make some trippy 3d motion graphics by Cinema 4d and  After Effects.",
         author: "1000 Cheng",
         icon: "/logo/logo_s.png",
         ogType: "website",
         ogImage: "https://res.cloudinary.com/w10x10x10/image/upload/v1626174406/M002_Entanglement/Cover/M002_Cover_01.png",
         ogSiteName: "1000 Cheng",
-        ogUrl: "1000cheng.cc",
     },
 };
 
@@ -92,14 +92,14 @@ export const aboutData = {
             items: [
                 {
                     text: "Gogoro VIVA MIX 發表會動態",
-                    link: "projects/gogoro-viva-mix",
+                    link: "/projects/gogoro-viva-mix",
                 },
                 {
                     text: "台北服裝時裝週開幕秀 投影動態",
                 },
                 {
                     text: "ROG Phone 5 發表會動態",
-                    link: "projects/rog-phone5-countdown",
+                    link: "/projects/rog-phone5-countdown",
                 },
                 {
                     text: "2021 臺南國際音樂節 主視覺動態",

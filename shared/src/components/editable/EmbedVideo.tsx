@@ -41,6 +41,7 @@ function EmbedVideo({ link = "" }: EmbedVideoProps) {
     <StyledEmbedVideo>
       <iframe
         src={link}
+        title="Embedded video"
         scrolling="no"
         frameBorder={0}
         loading="lazy"

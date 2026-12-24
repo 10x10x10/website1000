@@ -6,7 +6,7 @@
   "scripts": {
     "build": "tsx ./scripts/ssg.ts",
     "preview": "vite preview",
-    "test:snapshot": "npm run build && tsx ./scripts/compareSnapshot.ts",
+    "test": "node --import tsx --test tests/*.test.mjs",
     "cloudinary": "op run --env-file=.env -- tsx ./scripts/cloudinary.ts"
   },
   "dependencies": {

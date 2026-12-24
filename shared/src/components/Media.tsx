@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import classNames from "classnames";
 import Loading from "./Loading";
+import { REDUCED_MOTION_QUERY, useMediaQuery } from "../lib/useMediaQuery";
 
 const sizeRegex = /(.+)\?\[(\d+)[x*](\d+)\]/;
 
@@ -11,9 +12,11 @@ type MediaProps = {
   enableLoading?: boolean
   forwardedRef?: React.Ref<HTMLDivElement>
   enterCount?: number
+  /** Starts and stops the video. When omitted, the video plays by itself unless the user prefers reduced motion. */
+  playing?: boolean
 }
 
-const getMediaInfo = (link: string) => {
+export const getMediaInfo = (link: string) => {
   const regResult = link.match(sizeRegex);
 
   if (!regResult) {
@@ -37,11 +40,15 @@ function Media(props: MediaProps) {
     classes = [],
     position = "relative",
     enableLoading = true,
+    playing,
   } = props;
 
   const [isLoading, setIsLoading] = useState(true);
   const { urlLink, width, height } = getMediaInfo(link);
   const mediaRef = useRef<HTMLImageElement | HTMLVideoElement | null>(null);
+  const isReducedMotion = useMediaQuery(REDUCED_MOTION_QUERY) === true;
+  const shouldPlay = playing ?? !isReducedMotion;
+  const wasStopped = useRef(false);
 
   useEffect(() => {
     const updateLoadingState = () => {
@@ -68,6 +75,23 @@ function Media(props: MediaProps) {
     }
   }, [mediaRef]);
 
+  useEffect(() => {
+    const current = mediaRef.current;
+    if (typeof HTMLVideoElement === "undefined" || !(current instanceof HTMLVideoElement)) return;
+
+    if (!shouldPlay) {
+      current.pause();
+      wasStopped.current = true;
+      // A paused video may never load a frame on mobile, so do not wait for one.
+      if (playing === undefined) setIsLoading(false);
+    } else if (wasStopped.current) {
+      // The first start is left to autoPlay, because browsers then wait until the video is visible.
+      wasStopped.current = false;
+      // The browser can refuse, for example in low power mode; the media then stays on its first frame.
+      current.play().catch(() => {});
+    }
+  }, [shouldPlay, playing]);
+
   function getMediaContent() {
     const subExMatch = (linkValue: string, matchNames: string[]) => {
       const lowerLink = linkValue.toLowerCase();
@@ -82,7 +106,8 @@ function Media(props: MediaProps) {
           src={urlLink}
           style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain' }}
           muted
-          autoPlay
+          autoPlay={shouldPlay}
+          controls={playing === undefined && isReducedMotion}
           loop
           playsInline
         />

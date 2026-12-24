@@ -41,7 +41,6 @@ function Page404() {
 
       <Helmet>
         <title>{title}</title>
-        <link rel="icon" href="/icons/logo_32.png" />
       </Helmet>
 
       <Header location="" title={title} />

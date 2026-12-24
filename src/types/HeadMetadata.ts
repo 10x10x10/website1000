@@ -10,6 +10,7 @@ export type ProjectMetadata = PageMetadata & {
 
 export type PageMetadata = {
   title: string | null,
+  description?: string,
 };
 
 export type HeadMetadata = ProjectMetadata | PageMetadata;

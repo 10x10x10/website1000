@@ -67,23 +67,31 @@ export default class Header extends React.Component<HeaderProps, HeaderState> {
 
         <div className="title-conatainer">
           <Link to={routeToPath(headerData.links[0].link)}>
-            <img src="/logo/logo.png" />
+            <img src="/logo/logo.png" alt={headerData.title} />
           </Link>
         </div>
 
         <div className="flex-space"></div>
 
-        <div className="header-link-btn" onClick={this.toggleHeaderLinkHandler}>
+        <button
+          type="button"
+          className="header-link-btn"
+          aria-label={showHeaderLink ? "Close menu" : "Open menu"}
+          aria-expanded={showHeaderLink}
+          aria-controls="header-links"
+          onClick={this.toggleHeaderLinkHandler}
+        >
           {
             (showHeaderLink) ? (
-              <img src="/icons/clear.svg" className="header-link-btn-clear" />
+              <img src="/icons/clear.svg" className="header-link-btn-clear" alt="" />
             ) : (
-              <img src="/icons/menu.svg" />
+              <img src="/icons/menu.svg" alt="" />
             )
           }
-        </div>
+        </button>
 
         <div
+          id="header-links"
           className={classNames("header-link-container", { 'm-header-link-container-show': showHeaderLink })}
           onClick={this.toggleHeaderLinkHandler}
         >

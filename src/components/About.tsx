@@ -1,4 +1,5 @@
 import React from "react";
+import { Link } from "react-router-dom";
 import { aboutData } from "@src/data";
 import { styled, mediaMap } from "@1000website/shared";
 
@@ -138,6 +139,12 @@ const BlockList = styled('ul', {
   }
 })
 
+function ProjectItem({ text, link }: { text: string, link?: string }) {
+  if (!link) return <>{text}</>;
+  if (link.startsWith('/')) return <Link to={link}>{text}</Link>;
+  return <a href={link} target="_blank" rel="noreferrer">{text}</a>;
+}
+
 export default function About() {
 
   const { intro, contacts, projects, experiences, toolkit } = aboutData;
@@ -149,7 +156,7 @@ export default function About() {
     >
 
       <HeadIconContainer media={mediaMap}>
-        <HeadIcon media={mediaMap} src={'/logo/logo_l.png'} />
+        <HeadIcon media={mediaMap} src={'/logo/logo_l.png'} alt="" />
       </HeadIconContainer>
 
       <ContextContainer>
@@ -175,7 +182,7 @@ export default function About() {
                       el.items.map((item) => {
                         return (
                           <div key={item.text}>
-                            <li>{item.text}</li>
+                            <li><ProjectItem {...item} /></li>
                           </div>);
                       })
                     }
@@ -235,7 +242,7 @@ export default function About() {
             contacts.map((contact) => {
               return (
                 <SubBlock key={contact.link}>
-                  <img className="contact-icon" src={contact.icon} />
+                  <img className="contact-icon" src={contact.icon} alt="" />
                   <a href={contact.link} target="_blank">{contact.text}</a>
                 </SubBlock>);
             })

@@ -62,7 +62,17 @@ html {
 a {
   color: #ffffff;
   text-decoration-line: none !important;
-  outline-style: none;
+}
+
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: -2px;
+}
+
+// The media inside a card would cover an inner outline.
+.project-view:focus-visible {
+  outline-offset: 2px;
 }
 
 .container {
@@ -200,9 +210,16 @@ a {
 
   .header-link-btn {
     display: none;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
 
     &-clear {
       position: absolute;
+      top: 0;
       z-index: 99999;
     }
   }
@@ -323,6 +340,11 @@ a {
 
       &:hover {
         opacity: 1;
+      }
+
+      // Keep the cover until the hover media has something to show, then fade in.
+      &.loading {
+        opacity: 0;
       }
     }
 
