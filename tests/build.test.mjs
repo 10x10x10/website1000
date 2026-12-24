@@ -6,6 +6,7 @@ import path from 'node:path'
 import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { fillTemplate, renderAssets } from '../scripts/ssgHtml.ts'
+import { removeIndexHtml } from '../src/lib/cleanUrl.ts'
 
 // Builds a temporary copy of the site, so dist/ and content/ in the project are never touched.
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -129,4 +130,13 @@ test('preload follows nested imports and rejects a broken manifest', () => {
   assert.equal(renderAssets(manifest, 'index.html').preload, '<link rel="modulepreload" href="/assets/a.js" /><link rel="modulepreload" href="/assets/b.js" />')
   assert.match(renderAssets(manifest, 'index.html').css, /a\.css.*index\.css/)
   assert.throws(() => renderAssets({ 'index.html': { file: 'x.js', imports: ['_gone.js'] } }, 'index.html'), /_gone\.js/)
+})
+
+test('an address that ends with index.html becomes the address of its page', () => {
+  assert.equal(removeIndexHtml(`${siteUrl}/index.html`), `${siteUrl}/`)
+  assert.equal(removeIndexHtml(`${siteUrl}/index.html?a=1#b`), `${siteUrl}/?a=1#b`)
+  for (const { route } of pages) assert.equal(removeIndexHtml(`${siteUrl}${route}index.html`), siteUrl + route)
+  for (const path of ['/', '/about/', '/about', '/my-index.html', '/?next=/index.html']) {
+    assert.equal(removeIndexHtml(siteUrl + path), siteUrl + path)
+  }
 })
