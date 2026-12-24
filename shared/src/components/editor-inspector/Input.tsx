@@ -69,15 +69,22 @@ export default function Input({
     commitValue(nextValue);
   };
 
+  // Focusing a field and leaving it again must not rewrite the content.
+  const commitIfChanged = () => {
+    if (internalValue !== (value === undefined || value === null ? "" : String(value))) {
+      onChange(internalValue);
+    }
+  };
+
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (updateStrategy === "never" && event.key === "Enter") {
-      onChange(internalValue);
+      commitIfChanged();
     }
   };
 
   const handleBlur = () => {
     if (updateStrategy === "never") {
-      onChange(internalValue);
+      commitIfChanged();
       return;
     }
 

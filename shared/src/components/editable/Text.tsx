@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React from "react";
 import { z } from "zod";
 import { createInspector } from "../componentInspector";
 import type { InspectorComponentProps, TreeComponentDefinition } from "../componentDefinition";
 import Textarea from "../editor-inspector/Textarea";
 import Field from "../editor-inspector/Field";
+import { useTextDraft } from "../editor-inspector/useTextDraft";
 
 import { styled, css, } from "../../styles/stitchesStyles";
 
@@ -69,39 +70,21 @@ function TextViewer({ node, onChangeProps }: InspectorComponentProps<"Text", Tex
 
 function TextEditor({ node, onChangeProps }: InspectorComponentProps<"Text", TextProps>) {
   const content = Array.isArray(node.props?.content) ? node.props.content : [];
-  const initialText = content.join('\n');
-  const [textValue, setTextValue] = useState(initialText);
-
-  useEffect(() => {
-    setTextValue(initialText);
-  }, [initialText]);
-
-  useEffect(() => {
-    const timeout = window.setTimeout(() => {
-      onChangeProps({
-        ...(node.props ?? {}),
-        content: textValue.split('\n'),
-      } as TextProps);
-    }, 300);
-
-    return () => window.clearTimeout(timeout);
-  }, [textValue, node.props, onChangeProps]);
-
-  const flushChanges = () => {
+  const { draft, setDraft, flush } = useTextDraft(content.join('\n'), (text) => {
     onChangeProps({
       ...(node.props ?? {}),
-      content: textValue.split('\n'),
+      content: text.split('\n'),
     } as TextProps);
-  };
+  });
 
   return (
     <Field label="content" direction="column">
       <Textarea
         rows={16}
-        value={textValue}
+        value={draft}
         placeholder="Enter text, one line per row"
-        onChange={setTextValue}
-        onBlur={flushChanges}
+        onChange={setDraft}
+        onBlur={flush}
       />
     </Field>
   );

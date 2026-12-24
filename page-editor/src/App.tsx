@@ -23,6 +23,9 @@ const initialMetadata: ProjectContent['metadata'] = {
   tags: ['default'],
 }
 
+// Content on disk plus the hash that the API uses to notice changes made outside the editor.
+type LoadedProject = ProjectContent & { contentHash?: string }
+
 const defaultRootNode = { type: 'Section' as const, children: [] }
 
 function createEmptyNode(type: TreeNodeType): EditorTreeNode {
@@ -44,6 +47,9 @@ export default function App() {
   const [loadingProject, setLoadingProject] = useState(false)
   const [saving, setSaving] = useState(false)
   const [needsOverwriteCheck, setNeedsOverwriteCheck] = useState(false)
+  // Hash of the opened file; null while the project has no file of its own yet.
+  const baseHash = useRef<string | null>(null)
+  const projectVersion = useRef(0)
   const loadVersion = useRef(0)
   const listVersion = useRef(0)
   const loadLock = useRef(false)
@@ -106,7 +112,9 @@ export default function App() {
     setIsProjectPickerOpen(false)
   }
 
-  const replaceProject = (project: ProjectContent, name: string, checkOverwrite: boolean) => {
+  const replaceProject = (project: ProjectContent, name: string, checkOverwrite: boolean, contentHash: string | null = null) => {
+    projectVersion.current += 1
+    baseHash.current = contentHash
     setCurrent(project)
     setCurrentProjectFileName(name)
     setSelectedPath(null)
@@ -129,8 +137,8 @@ export default function App() {
         const payload = await response.json().catch(() => null)
         throw new Error(payload?.message ?? 'Unable to load project')
       }
-      const project = await response.json() as ProjectContent
-      if (version === loadVersion.current) replaceProject(project, name, false)
+      const { contentHash, ...project } = await response.json() as LoadedProject
+      if (version === loadVersion.current) replaceProject(project, name, false, contentHash)
     } catch (error) {
       console.error('Error loading project by name:', error)
       if (version === loadVersion.current) setOperationError(error instanceof Error ? error.message : String(error))
@@ -153,23 +161,53 @@ export default function App() {
     }
     saveLock.current = true
     setSaving(true)
+    const version = projectVersion.current
+    const openedHash = baseHash.current ?? undefined
     try {
-      const saveFileName = currentProjectFileName ?? projectId
+      let saveFileName = currentProjectFileName ?? projectId
+      let overwrite = false
       if (needsOverwriteCheck) {
         // Refresh at save time so an old picker list cannot bypass confirmation.
         const names = await readLocalProjects()
-        if (names.includes(saveFileName) && !window.confirm(`Overwrite ${saveFileName}.json?`)) return
+        // Names that differ only in case point to the same file on macOS and Windows.
+        const existingName = names.find((name) => name.toLowerCase() === saveFileName.toLowerCase())
+        if (existingName !== undefined) {
+          if (!window.confirm(`Overwrite ${existingName}.json?`)) return
+          saveFileName = existingName
+          overwrite = true
+        }
       }
-      const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}`, {
+      const putProject = () => fetch(`/api/projects/${encodeURIComponent(projectId)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json;charset=utf-8' },
-        body: JSON.stringify({ ...current, sourceFileName: saveFileName }),
+        body: JSON.stringify({
+          ...current,
+          sourceFileName: saveFileName,
+          baseHash: openedHash,
+          overwrite,
+        }),
       })
+      let response = await putProject()
+      if (response.status === 409) {
+        const payload = await response.json().catch(() => null)
+        const conflict = payload?.message ?? `${saveFileName}.json is different on disk.`
+        if (!window.confirm(`${conflict}\n\nReplace the file on disk with the version in this editor?`)) {
+          throw new Error(`Not saved. ${conflict} Your edits are still here: use Export to keep a copy, then open the project again to see the version on disk.`)
+        }
+        overwrite = true
+        response = await putProject()
+      }
       if (!response.ok) {
         const payload = await response.json().catch(() => null)
         throw new Error(payload?.message ?? 'Failed to save project')
       }
-      setNeedsOverwriteCheck(false)
+      const saved = await response.json().catch(() => null)
+      // Another project may have been opened while this one was being saved.
+      if (version === projectVersion.current) {
+        baseHash.current = saved?.contentHash ?? null
+        setCurrentProjectFileName(saveFileName)
+        setNeedsOverwriteCheck(false)
+      }
       setSaveSuccessMessage('Project saved successfully.')
       await loadLocalProjects()
     } catch (error) {

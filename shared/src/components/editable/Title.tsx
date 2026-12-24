@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React from "react";
 import { z } from "zod";
 import type { InspectorComponentProps, TreeComponentDefinition } from "../componentDefinition";
 import Textarea from "../editor-inspector/Textarea";
 import Field from "../editor-inspector/Field";
 import StepCount from "../editor-inspector/StepCount";
+import { useTextDraft } from "../editor-inspector/useTextDraft";
 
 import { styled, css, } from "../../styles/stitchesStyles";
 
@@ -78,29 +79,12 @@ function TitleEditor({ node, onChangeProps }: InspectorComponentProps<"Title", T
   const props = node.props ?? {};
   const currentType = props.type ?? 'h1';
   const content = props.content ?? '';
-  const [textValue, setTextValue] = useState(content);
-
-  useEffect(() => {
-    setTextValue(content);
-  }, [content]);
-
-  useEffect(() => {
-    const timeout = window.setTimeout(() => {
-      onChangeProps({
-        ...props,
-        content: textValue,
-      } as TitleProps);
-    }, 300);
-
-    return () => window.clearTimeout(timeout);
-  }, [textValue, props, onChangeProps]);
-
-  const flushChanges = () => {
+  const { draft, setDraft, flush } = useTextDraft(content, (text) => {
     onChangeProps({
       ...props,
-      content: textValue,
+      content: text,
     } as TitleProps);
-  };
+  });
 
   const updateType = (nextType: TitleProps['type']) => {
     onChangeProps({
@@ -124,10 +108,10 @@ function TitleEditor({ node, onChangeProps }: InspectorComponentProps<"Title", T
       <Field label="content" direction="column">
         <Textarea
           rows={4}
-          value={textValue}
+          value={draft}
           placeholder="Enter title text"
-          onChange={setTextValue}
-          onBlur={flushChanges}
+          onChange={setDraft}
+          onBlur={flush}
         />
       </Field>
     </>

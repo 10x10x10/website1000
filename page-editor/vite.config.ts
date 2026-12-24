@@ -1,4 +1,6 @@
+import { createHash, randomUUID } from 'crypto'
 import fs from 'fs'
+import { isIP } from 'net'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { basename, resolve, sep } from 'path'
@@ -26,6 +28,10 @@ const ProjectContentSchema = z.object({
 
 const ProjectContentSaveSchema = ProjectContentSchema.extend({
   sourceFileName: z.string().optional(),
+  // Hash of the file the editor started from. Without it, the save may only create a new file.
+  baseHash: z.string().optional(),
+  // Set after the user agreed to replace whatever is on disk now.
+  overwrite: z.boolean().optional(),
 })
 
 function createProjectApiMiddleware() {
@@ -46,6 +52,53 @@ function createProjectApiMiddleware() {
   }
 
   const getProjectFilePath = (name: string) => resolve(contentProjectsDir, `${name}.json`)
+
+  const hashContent = (content: string) => createHash('sha256').update(content).digest('hex')
+
+  // Requests must come from the editor page itself. A foreign domain name here means DNS rebinding.
+  const isTrustedRequest = (req: import('http').IncomingMessage) => {
+    const parseUrl = (value: string) => {
+      try {
+        return new URL(value)
+      } catch {
+        return null
+      }
+    }
+
+    const host = parseUrl(`http://${req.headers.host ?? ''}`)
+    if (!host) return false
+
+    const hostname = host.hostname.replace(/^\[|\]$/g, '')
+    if (hostname !== 'localhost' && !hostname.endsWith('.localhost') && isIP(hostname) === 0) {
+      return false
+    }
+
+    return req.headers.origin === undefined || parseUrl(req.headers.origin)?.host === host.host
+  }
+
+  // File names that differ only in case are the same file on macOS and Windows.
+  const findProjectOnDisk = async (name: string) => {
+    const entries = await fs.promises.readdir(contentProjectsDir)
+    const files = entries.filter((entry) => entry.toLowerCase() === `${name}.json`.toLowerCase())
+    const fileName = files.find((entry) => entry === `${name}.json`) ?? files[0]
+    return fileName ? fileName.replace(/\.json$/i, '') : null
+  }
+
+  // Write to a temporary file first, so a failed save never leaves a half-written project.
+  const writeProjectFile = async (filePath: string, content: string, mustBeNew: boolean) => {
+    const temporaryPath = `${filePath}.${randomUUID()}.tmp`
+    try {
+      await fs.promises.writeFile(temporaryPath, content, { encoding: 'utf-8', flag: 'wx' })
+      if (mustBeNew) {
+        // Unlike rename, link fails when the target exists.
+        await fs.promises.link(temporaryPath, filePath)
+      } else {
+        await fs.promises.rename(temporaryPath, filePath)
+      }
+    } finally {
+      await fs.promises.rm(temporaryPath, { force: true })
+    }
+  }
 
   const readRequestBody = async (req: import('http').IncomingMessage) => {
     const chunks: Buffer[] = []
@@ -79,6 +132,10 @@ function createProjectApiMiddleware() {
     const pathParts = tail ? tail.split('/') : []
 
     const sendError = (status: number, message: string) => sendJson(res, status, { message })
+
+    if (!isTrustedRequest(req)) {
+      return sendError(403, 'Requests are only accepted from the local page editor')
+    }
 
     try {
       if (req.method === 'GET' && pathParts.length === 0) {
@@ -127,7 +184,7 @@ function createProjectApiMiddleware() {
           if (!validation.success) {
             return sendError(500, 'Invalid project content on disk')
           }
-          return sendJson(res, 200, validation.data)
+          return sendJson(res, 200, { ...validation.data, contentHash: hashContent(file) })
         } catch {
           return sendError(500, 'Unable to parse project file')
         }
@@ -151,15 +208,36 @@ function createProjectApiMiddleware() {
           return sendError(400, 'Invalid source file name')
         }
 
-        const savePath = getProjectFilePath(saveFileName)
+        await fs.promises.mkdir(contentProjectsDir, { recursive: true })
+        const existingName = await findProjectOnDisk(saveFileName)
+        const savePath = getProjectFilePath(existingName ?? saveFileName)
         if (!savePath.startsWith(`${contentProjectsDir}${sep}`)) {
           return sendError(403, 'Forbidden')
         }
 
-        const { sourceFileName, ...projectContent } = validation.data
-        await fs.promises.mkdir(contentProjectsDir, { recursive: true })
-        await fs.promises.writeFile(savePath, JSON.stringify(projectContent, null, 2), 'utf-8')
-        return sendJson(res, 200, { message: 'Saved' })
+        const { sourceFileName, baseHash, overwrite, ...projectContent } = validation.data
+        if (!overwrite) {
+          if (baseHash === undefined && existingName !== null) {
+            return sendError(409, `${existingName}.json already exists.`)
+          }
+          if (baseHash !== undefined && existingName === null) {
+            return sendError(409, `${saveFileName}.json was deleted or renamed on disk after it was opened here.`)
+          }
+          if (baseHash !== undefined && hashContent(await fs.promises.readFile(savePath, 'utf-8')) !== baseHash) {
+            return sendError(409, `${existingName}.json was changed on disk after it was opened here.`)
+          }
+        }
+
+        const content = `${JSON.stringify(projectContent, null, 2)}\n`
+        try {
+          await writeProjectFile(savePath, content, existingName === null)
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+            return sendError(409, `${saveFileName}.json already exists.`)
+          }
+          throw error
+        }
+        return sendJson(res, 200, { message: 'Saved', contentHash: hashContent(content) })
       }
 
       return sendError(405, 'Method not allowed')

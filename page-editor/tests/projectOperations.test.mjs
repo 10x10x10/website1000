@@ -195,3 +195,66 @@ test('import → edit → save → export keeps edited content and source filena
   assert.deepEqual(json.tree, saved.tree);
   assert.equal('sourceFileName' in json, false);
 });
+
+test('a new project whose name differs only in case asks first and then replaces the existing file', async (t) => {
+  let confirm = false;
+  const { r, calls } = await setup(t, async (_url, options) => options?.method === 'PUT'
+    ? ok({ message: 'Saved', contentHash: 'h1' }) : ok([{ name: 'DAMN-logo' }]));
+  await upload(r, 'damn-logo.json', JSON.stringify(project()));
+  mockGlobal(t, 'window', { confirm: (message) => { assert.match(message, /DAMN-logo.json/); return confirm; } });
+  const puts = () => calls.filter((c) => c.options?.method === 'PUT').map((c) => JSON.parse(c.options.body));
+  await act(async () => panel(r).props.onSaveProject());
+  assert.equal(puts().length, 0);
+  confirm = true;
+  await act(async () => panel(r).props.onSaveProject());
+  assert.equal(puts()[0].sourceFileName, 'DAMN-logo');
+  assert.equal(puts()[0].overwrite, true);
+  await act(async () => panel(r).props.onSaveProject());
+  assert.equal(puts()[1].baseHash, 'h1');
+  assert.equal(puts()[1].overwrite, false);
+});
+
+test('a disk conflict is explained, keeps the edits, and is replaced only after consent', async (t) => {
+  let confirm = false;
+  const messages = [];
+  const { r, calls } = await setup(t, async (url, options) => {
+    if (options?.method === 'PUT') {
+      return JSON.parse(options.body).overwrite ? ok({ message: 'Saved', contentHash: 'h2' })
+        : { ...fail('demo.json was changed on disk after it was opened here.'), status: 409 };
+    }
+    return url === '/api/projects' ? ok([{ name: 'demo' }]) : ok({ ...project(), contentHash: 'h1' });
+  });
+  await act(async () => picker(r).props.onLoadProjectByName('demo'));
+  await act(async () => r.root.findByType(MetadataPanel).props.onChange({ ...project().metadata, title: 'My edit' }));
+  mockGlobal(t, 'window', { confirm: (message) => { messages.push(message); return confirm; } });
+  const puts = () => calls.filter((c) => c.options?.method === 'PUT').map((c) => JSON.parse(c.options.body));
+  await act(async () => panel(r).props.onSaveProject());
+  assert.equal(puts().length, 1);
+  assert.equal(puts()[0].baseHash, 'h1');
+  assert.equal('contentHash' in puts()[0], false);
+  assert.match(messages[0], /changed on disk/);
+  assert.match(alerts(r), /Not saved.*changed on disk/);
+  assert.equal(r.root.findByType(MetadataPanel).props.metadata.title, 'My edit');
+  confirm = true;
+  await act(async () => panel(r).props.onSaveProject());
+  assert.equal(puts().at(-1).overwrite, true);
+  assert.equal(puts().at(-1).metadata.title, 'My edit');
+  assert.equal(alerts(r), '');
+  await act(async () => panel(r).props.onSaveProject());
+  assert.equal(puts().at(-1).baseHash, 'h2');
+});
+
+test('a save that finishes after another project was opened does not affect the new project', async (t) => {
+  const pendingSave = deferred();
+  const { r, calls } = await setup(t, async (_url, options) => options?.method === 'PUT' ? pendingSave.promise : ok([{ name: 'second' }]));
+  await upload(r, 'first.json', JSON.stringify(project('first')));
+  mockGlobal(t, 'window', { confirm: () => false });
+  let saving;
+  await act(async () => { saving = panel(r).props.onSaveProject(); });
+  await open(r);
+  await upload(r, 'second.json', JSON.stringify(project('second')));
+  await act(async () => { pendingSave.resolve(ok({ message: 'Saved', contentHash: 'first-hash' })); await saving; });
+  await act(async () => panel(r).props.onSaveProject());
+  // "second" exists on disk and the user declined, so only the first save was sent.
+  assert.equal(calls.filter((c) => c.options?.method === 'PUT').length, 1);
+});

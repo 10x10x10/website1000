@@ -199,7 +199,15 @@ export function MediaListEditorItem({
           paddingRight: 10,
         }}>
           {isEditing ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div
+              style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+              onBlur={(event) => {
+                // Moving to the cancel or save button is not leaving the edit.
+                if (!event.currentTarget.contains(event.relatedTarget)) {
+                  onSaveEdit();
+                }
+              }}
+            >
               <input
                 autoFocus
                 value={editingValue}
@@ -310,6 +318,9 @@ export default function MediaListEditor({
     if (editingIndex === index) {
       setEditingIndex(null);
       setEditingValue('');
+    } else if (editingIndex !== null && index < editingIndex) {
+      // The edited item moves up by one.
+      setEditingIndex(editingIndex - 1);
     }
   };
 
@@ -326,7 +337,9 @@ export default function MediaListEditor({
 
   const saveEdit = () => {
     if (editingIndex === null) return;
-    handleChangeItem(editingIndex, editingValue);
+    if (editingValue !== items[editingIndex]) {
+      handleChangeItem(editingIndex, editingValue);
+    }
     setEditingIndex(null);
     setEditingValue('');
   };

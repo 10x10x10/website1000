@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React from "react";
 import { z } from "zod";
 import type { InspectorComponentProps, TreeComponentDefinition } from "../componentDefinition";
 
@@ -6,6 +6,7 @@ import { styled, } from "../../styles/stitchesStyles";
 import { TextStyle, } from "./Text";
 import Textarea from "../editor-inspector/Textarea";
 import Field from "../editor-inspector/Field";
+import { useTextDraft } from "../editor-inspector/useTextDraft";
 
 
 const StyledCredits = styled('div', {
@@ -110,39 +111,21 @@ function CreditsViewer({ node }: InspectorComponentProps<"Credits", CreditsProps
 
 function CreditsEditor({ node, onChangeProps }: InspectorComponentProps<"Credits", CreditsProps>) {
     const content = Array.isArray(node.props?.content) ? node.props.content : [];
-    const initialText = content.join('\n');
-    const [textValue, setTextValue] = useState(initialText);
-
-    useEffect(() => {
-        setTextValue(initialText);
-    }, [initialText]);
-
-    useEffect(() => {
-        const timeout = window.setTimeout(() => {
-            onChangeProps({
-                ...(node.props ?? {}),
-                content: textValue.split('\n'),
-            } as CreditsProps);
-        }, 300);
-
-        return () => window.clearTimeout(timeout);
-    }, [textValue, node.props, onChangeProps]);
-
-    const flushChanges = () => {
+    const { draft, setDraft, flush } = useTextDraft(content.join('\n'), (text) => {
         onChangeProps({
             ...(node.props ?? {}),
-            content: textValue.split('\n'),
+            content: text.split('\n'),
         } as CreditsProps);
-    };
+    });
 
     return (
         <Field label="content" direction="column">
             <Textarea
                 rows={10}
-                value={textValue}
+                value={draft}
                 placeholder="Enter each credit line on a new row"
-                onChange={setTextValue}
-                onBlur={flushChanges}
+                onChange={setDraft}
+                onBlur={flush}
             />
         </Field>
     )
