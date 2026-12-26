@@ -86,6 +86,12 @@ body {
 .saveError {
     max-height: 240px;
     overflow: auto;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    border: 1px solid #ff8b8b80;
+    border-radius: 10px;
+    background: #2a1515;
+    color: #ff8b8b;
     white-space: pre-line;
     overflow-wrap: anywhere;
 }
