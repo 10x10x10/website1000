@@ -88,8 +88,20 @@ test('every page loads the GA4 tag once', () => {
   for (const { route, html } of pages) {
     const tags = [...html.matchAll(/googletagmanager\.com\/gtag\/js\?id=([^"]*)"/g)].map((match) => match[1])
     assert.deepEqual(tags, ['G-XDBFRZBRQD'], route)
-    assert.equal(html.split('gtag("config", "G-XDBFRZBRQD")').length, 2, route)
+    assert.equal(html.split('gtag("config", "G-XDBFRZBRQD"').length, 2, route)
   }
+})
+
+test('only visits outside the live site are marked as internal traffic', () => {
+  const script = attribute(pages[0].html, /<script[^>]*>(window\.dataLayer=[^<]*)<\/script>/)
+  const configFor = (hostname) => {
+    const window = {}
+    // In a browser, window.dataLayer is also a global variable.
+    new Function('window', 'location', script.replace('function gtag', 'const dataLayer=window.dataLayer;function gtag'))(window, { hostname })
+    return { ...window.dataLayer.find((entry) => entry[0] === 'config')[2] }
+  }
+  assert.deepEqual(configFor(new URL(siteUrl).hostname), {})
+  for (const hostname of ['localhost', '127.0.0.1', '192.168.1.5']) assert.deepEqual(configFor(hostname), { traffic_type: 'internal' })
 })
 
 test('sitemap lists every page except 404, and robots.txt allows crawling', () => {
