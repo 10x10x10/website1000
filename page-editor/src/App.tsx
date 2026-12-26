@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { type TreeNodeType, type ProjectContent, ComponentDefinitions } from '@1000website/shared'
+import { type TreeNodeType, type ProjectContent, type ContentIssue, ComponentDefinitions, safeParseProjectContent, getContentIssues, formatContentIssues } from '@1000website/shared'
 import OpenProjectPicker from './components/OpenProjectPicker'
 import CreateNewProjectPicker from './components/CreateNewProjectPicker'
 import ProjectPickerModal from './components/ProjectPickerModal'
@@ -33,6 +33,12 @@ function createEmptyNode(type: TreeNodeType): EditorTreeNode {
     type,
     props: {},
   }
+}
+
+async function readApiError(response: Response, fallback: string) {
+  const payload = await response.json().catch(() => null) as { message?: string; issues?: ContentIssue[] } | null
+  const message = payload?.message ?? fallback
+  return payload?.issues?.length ? `${message}\n${formatContentIssues(payload.issues)}\n` : message
 }
 
 export default function App() {
@@ -133,10 +139,7 @@ export default function App() {
     setOperationError(null)
     try {
       const response = await fetch(`/api/projects/${encodeURIComponent(name)}`)
-      if (!response.ok) {
-        const payload = await response.json().catch(() => null)
-        throw new Error(payload?.message ?? 'Unable to load project')
-      }
+      if (!response.ok) throw new Error(await readApiError(response, 'Unable to load project'))
       const { contentHash, ...project } = await response.json() as LoadedProject
       if (version === loadVersion.current) replaceProject(project, name, false, contentHash)
     } catch (error) {
@@ -157,6 +160,11 @@ export default function App() {
     const projectId = current.metadata.id || 'untitled-project'
     if (!/^[a-zA-Z0-9_-]+$/.test(projectId)) {
       setSaveStatus('Project ID must only include letters, numbers, hyphens, or underscores.')
+      return
+    }
+    const validation = safeParseProjectContent(current)
+    if (!validation.success) {
+      setSaveStatus(`Not saved. Fix these fields first:\n${formatContentIssues(getContentIssues(validation.error))}\n`)
       return
     }
     saveLock.current = true
@@ -197,10 +205,7 @@ export default function App() {
         overwrite = true
         response = await putProject()
       }
-      if (!response.ok) {
-        const payload = await response.json().catch(() => null)
-        throw new Error(payload?.message ?? 'Failed to save project')
-      }
+      if (!response.ok) throw new Error(await readApiError(response, 'Failed to save project'))
       const saved = await response.json().catch(() => null)
       // Another project may have been opened while this one was being saved.
       if (version === projectVersion.current) {
@@ -252,7 +257,7 @@ export default function App() {
             showSaveButton={isProjectOpen}
             saving={saving}
           />
-          {saveStatus && <div role="alert">{saveStatus} Use Save Project to retry.</div>}
+          {saveStatus && <div role="alert" className={styles.saveError}>{saveStatus} Use Save Project to retry.</div>}
           {saving && <div role="status">Saving project…</div>}
           {isProjectOpen && (
             <MetadataPanel

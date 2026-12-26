@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo } from 'react'
 import type { EditorTreeNode, NodePath } from './editorTree'
-import type { ComponentDefinitionMap, TreeNode } from '@1000website/shared'
+import { getComponentDefinition, type ComponentDefinitionMap, type TreeNode } from '@1000website/shared'
 import { validateComponentProps } from '../lib/componentProps'
 import {
   Inspect,
@@ -54,15 +54,16 @@ type SelectedNodeProps = Omit<Props, 'selectedNode' | 'selectedPath'> & {
 
 function SelectedNodeInspector({ selectedNode, selectedPath, definitions, onUpdateNode, onDeleteNode }: SelectedNodeProps) {
   const treeNode = selectedNode
-  const definition = definitions[treeNode.type]
+  // The type can be unknown at runtime, for example after a component was renamed.
+  const definition = getComponentDefinition(treeNode.type) && definitions[treeNode.type]
   const props = treeNode.props ?? {}
-  const validation = useMemo(() => validateComponentProps(definition, props), [definition, props])
+  const validation = useMemo(() => definition ? validateComponentProps(definition, props) : null, [definition, props])
 
   useEffect(() => {
-    if (!validation.success) {
-      console.error(`Invalid props for ${definition.type}:`, validation.error.issues)
+    if (validation && !validation.success) {
+      console.error(`Invalid props for ${treeNode.type}:`, validation.error.issues)
     }
-  }, [validation.success, definition.type, validation.error?.issues])
+  }, [validation?.success, treeNode.type, validation?.error?.issues])
 
   const handleChangeProps = (nextProps: unknown) => {
     const updatedNode = {
@@ -73,7 +74,7 @@ function SelectedNodeInspector({ selectedNode, selectedPath, definitions, onUpda
     onUpdateNode(selectedPath, updatedNode)
   }
 
-  const InspectorComponent = definition.inspectorComponent !== null ? (definition.inspectorComponent as React.ComponentType<any>) : null
+  const InspectorComponent = (definition?.inspectorComponent ?? null) as React.ComponentType<any> | null
   const Icon = iconMap[treeNode.type] ?? null;
 
   return (
@@ -91,7 +92,8 @@ function SelectedNodeInspector({ selectedNode, selectedPath, definitions, onUpda
       </div>
 
       <div className={styles.grid}>
-        {!validation.success ? (
+        {!definition ? <div className={styles.warningBox}>Unknown component. Delete it before saving.</div> : null}
+        {validation && !validation.success ? (
           <div className={styles.warningBox}>
             <div className={styles.warningTitle}>Props do not match schema</div>
             {validation.error?.issues.map((issue, index: number) => (
@@ -108,7 +110,7 @@ function SelectedNodeInspector({ selectedNode, selectedPath, definitions, onUpda
         />) : null}
       </div>
 
-      {definition.allowChildren.length > 0 ? (
+      {definition && definition.allowChildren.length > 0 ? (
         <div className={styles.allowChildren}>
           Allowed children
           {definition.allowChildren.map(c => {

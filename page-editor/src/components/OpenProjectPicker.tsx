@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { safeParseProjectContent, type ProjectContent } from '@1000website/shared'
+import { safeParseProjectContent, getContentIssues, formatContentIssues, type ProjectContent } from '@1000website/shared'
 import { File, RefreshCw } from 'lucide-react'
 import ProjectPickerModal from './ProjectPickerModal'
 import compStyles from './Component.module.css'
@@ -59,8 +59,7 @@ export default function OpenProjectPicker({
       const validation = safeParseProjectContent(JSON.parse(await file.text()))
       if (version !== importVersion.current) return
       if (!validation.success) {
-        throw new Error(validation.error.issues.map((issue) =>
-          `${issue.path.join('.') || 'project'}: ${issue.message}`).join('\n'))
+        throw new Error(formatContentIssues(getContentIssues(validation.error)))
       }
       const name = file.name.replace(/\.json$/i, '')
       if (!/^[a-zA-Z0-9_-]+$/.test(name)) {

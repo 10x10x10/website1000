@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import type { EditorTreeNode, NodePath } from './editorTree'
 import { getNodeAtPath, moveNode } from './editorTree'
 import { isTreeNode } from './treeUtils'
-import { ComponentDefinitions } from '@1000website/shared'
+import { canHaveChild, getComponentDefinition } from '@1000website/shared'
 import { getComponentPropDefinitions, validateComponentProps } from '../lib/componentProps'
 import { DndContext, DragEndEvent, DragOverEvent, DragStartEvent, DragOverlay, useDraggable, useDroppable } from '@dnd-kit/core'
 import styles from './ProjectTreeEditor.module.css'
@@ -67,10 +67,16 @@ const dropPathForTarget = (tree: EditorTreeNode[], target: { type: DropTargetTyp
   return [...parentPath, target.path[target.path.length - 1] + 1]
 }
 
-const canContainChildren = (node: EditorTreeNode): boolean => {
-  if (!isTreeNode(node)) return false
-  const def = ComponentDefinitions[node.type as keyof typeof ComponentDefinitions]
-  return Array.isArray(def?.allowChildren) && def.allowChildren.length > 0
+const getDefinition = (node: EditorTreeNode) => isTreeNode(node) ? getComponentDefinition(node.type) : undefined
+
+const canContainChildren = (node: EditorTreeNode): boolean => (getDefinition(node)?.allowChildren.length ?? 0) > 0
+
+const describeRejectedDrop = (parent: EditorTreeNode, child: EditorTreeNode): string => {
+  const childName = isTreeNode(child) ? child.type : 'this content'
+  if (!isTreeNode(parent)) return `Not moved. ${childName} is not a known component.`
+  const allowed = getDefinition(parent)?.allowChildren ?? []
+  return `Not moved. ${parent.type} cannot contain ${childName}. ` +
+    (allowed.length > 0 ? `It accepts: ${allowed.join(', ')}.` : 'It does not accept other components.')
 }
 
 const isDescendantPath = (descendant: NodePath, ancestor: NodePath) => {
@@ -119,12 +125,9 @@ function TreeNodeItem(
 
   const handleClasses = styles.dragHandle
 
-  const propDefinitions = isTreeNode(node)
-    ? getComponentPropDefinitions(ComponentDefinitions[node.type as keyof typeof ComponentDefinitions])
-    : []
-  const validation = isTreeNode(node)
-    ? validateComponentProps(ComponentDefinitions[node.type as keyof typeof ComponentDefinitions], node.props ?? {})
-    : undefined
+  const definition = getDefinition(node)
+  const propDefinitions = definition ? getComponentPropDefinitions(definition) : []
+  const validation = definition && isTreeNode(node) ? validateComponentProps(definition, node.props ?? {}) : undefined
 
   useEffect(() => {
     if (validation && !validation.success) {
@@ -137,15 +140,13 @@ function TreeNodeItem(
     return (<p>node is null</p>)
   }
 
-  const Icon = isTreeNode(node) ? iconMap[node.type] : null
-  const EditorComponent = isTreeNode(node)
-    ? (ComponentDefinitions[node.type].editorComponent as React.ComponentType<InspectorComponentProps<any, any>> | undefined)
-    : undefined
+  const Icon = definition ? iconMap[definition.type] : null
+  const EditorComponent = definition?.editorComponent as React.ComponentType<InspectorComponentProps<any, any>> | null | undefined
   const hasEditor = Boolean(EditorComponent)
   const nodeKey = path.join(',')
   const isExpanded = expandedPaths[nodeKey] ?? true
 
-  const meta = isExpanded && isTreeNode(node) && node.props && typeof node.props === 'object' && Object.keys(node.props).length > 0
+  const meta = isExpanded && definition && isTreeNode(node) && node.props && typeof node.props === 'object' && Object.keys(node.props).length > 0
     ? validation?.success ? (
       <div className={styles.propsList}>
         {hasEditor && EditorComponent ? (
@@ -186,7 +187,7 @@ function TreeNodeItem(
         ))}
       </div>
     )
-    : (null);
+    : isTreeNode(node) && !definition ? <div className={styles.invalidBox}>Unknown component</div> : null;
 
 
   return (
@@ -311,8 +312,12 @@ function RootDropZone({ overId }: { overId: string | null }) {
 export default function ProjectTreeEditor({ tree, selectedPath, onSelect, onTreeChange }: Props) {
   const [activeId, setActiveId] = useState<string | null>(null)
   const [overId, setOverId] = useState<string | null>(null)
+  const [dropError, setDropError] = useState<string | null>(null)
+
+  useEffect(() => setDropError(null), [tree])
 
   const handleDragStart = (event: DragStartEvent) => {
+    setDropError(null)
     setActiveId(event.active.id.toString())
   }
 
@@ -321,14 +326,27 @@ export default function ProjectTreeEditor({ tree, selectedPath, onSelect, onTree
   }
 
   const commitMove = (sourcePath: NodePath, target: { type: DropTargetType; path: NodePath }) => {
+    const sourceNode = getNodeAtPath(tree, sourcePath)
     if (target.type === 'inside') {
       const targetNode = getNodeAtPath(tree, target.path)
-      if (!canContainChildren(targetNode)) return
+      if (!canContainChildren(targetNode)) {
+        const isSelf = target.path.join(',') === sourcePath.join(',')
+        if (isTreeNode(targetNode) && !isSelf && !isDescendantPath(target.path, sourcePath)) {
+          setDropError(describeRejectedDrop(targetNode, sourceNode))
+        }
+        return
+      }
     }
     const destination = dropPathForTarget(tree, target)
     if (isDescendantPath(destination, sourcePath)) return
     const updated = moveNode(tree, sourcePath, destination)
     if (updated === tree) return
+    const parentPath = destination.slice(0, -1)
+    const parent = parentPath.length > 0 ? getNodeAtPath(tree, parentPath) : null
+    if (!canHaveChild(isTreeNode(parent) ? parent : null, sourceNode)) {
+      setDropError(describeRejectedDrop(parent, sourceNode))
+      return
+    }
     onTreeChange(updated)
     onSelect(null)
   }
@@ -354,7 +372,8 @@ export default function ProjectTreeEditor({ tree, selectedPath, onSelect, onTree
   const activePath = activeId ? activeId.replace(/^drag-/, '').split(',').map(Number).filter((x) => !Number.isNaN(x)) : null
   const activeNode = activePath ? getNodeAtPath(tree, activePath) : null
 
-  const Icon = isTreeNode(activeNode) ? iconMap[activeNode.type] : null;
+  const activeDefinition = getDefinition(activeNode)
+  const Icon = activeDefinition ? iconMap[activeDefinition.type] : null;
 
   const [expandedPaths, setExpandedPaths] = useState<ExpandedMap>({})
 
@@ -372,6 +391,7 @@ export default function ProjectTreeEditor({ tree, selectedPath, onSelect, onTree
   return (
     <DndContext onDragStart={handleDragStart} onDragOver={handleDragOver} onDragEnd={handleDragEnd}>
       <div className={styles.root}>
+        {dropError ? <div role="alert" className={styles.dropError}>{dropError}</div> : null}
         {tree && tree.length > 0 ? null : <RootDropZone overId={overId} />}
         <div className={styles.treeContainer}>
           <TreeList

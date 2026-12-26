@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'crypto'
 import fs from 'fs'
 import { isIP } from 'net'
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { basename, resolve, sep } from 'path'
 import { z } from 'zod'
@@ -10,23 +10,10 @@ const rootDir = resolve(__dirname, '..')
 const projectSrc = resolve(rootDir, 'src')
 const contentDir = resolve(rootDir, 'content')
 
-const TreeNodePrimitiveSchema = z.union([z.string(), z.number(), z.boolean(), z.null(), z.undefined()])
+type ContentSchema = typeof import('../shared/src/lib/treeSchema')
 
-const ProjectMetadataSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  order: z.number(),
-  cover: z.string(),
-  hover: z.string(),
-  tags: z.array(z.string()),
-})
-
-const ProjectContentSchema = z.object({
-  metadata: ProjectMetadataSchema,
-  tree: z.array(z.union([z.record(z.string(), z.any()), TreeNodePrimitiveSchema])),
-})
-
-const ProjectContentSaveSchema = ProjectContentSchema.extend({
+// How to save. These fields come with the project in the same request, but are never written to the file.
+const SaveOptionsSchema = z.object({
   sourceFileName: z.string().optional(),
   // Hash of the file the editor started from. Without it, the save may only create a new file.
   baseHash: z.string().optional(),
@@ -34,7 +21,22 @@ const ProjectContentSaveSchema = ProjectContentSchema.extend({
   overwrite: z.boolean().optional(),
 })
 
-function createProjectApiMiddleware() {
+// Zod returns fields in schema order. Keep the order of the input, so saving does not reorder the file.
+function keepFieldOrder(parsed: unknown, input: unknown): unknown {
+  if (Array.isArray(parsed) && Array.isArray(input)) {
+    return parsed.map((item, index) => keepFieldOrder(item, input[index]))
+  }
+  if (typeof parsed !== 'object' || parsed === null || typeof input !== 'object' || input === null) {
+    return parsed
+  }
+  const fields = parsed as Record<string, unknown>
+  const source = input as Record<string, unknown>
+  return Object.fromEntries(Object.keys(source)
+    .filter((key) => Object.hasOwn(fields, key))
+    .map((key) => [key, keepFieldOrder(fields[key], source[key])]))
+}
+
+function createProjectApiMiddleware(loadContentSchema: () => Promise<ContentSchema>) {
   const contentProjectsDir = resolve(rootDir, 'content/projects')
   const apiPrefix = '/api/projects'
 
@@ -131,7 +133,8 @@ function createProjectApiMiddleware() {
     const tail = url.pathname.slice(apiPrefix.length).replace(/^\/|\/$/g, '')
     const pathParts = tail ? tail.split('/') : []
 
-    const sendError = (status: number, message: string) => sendJson(res, status, { message })
+    const sendError = (status: number, message: string, issues?: ReturnType<ContentSchema['getContentIssues']>) =>
+      sendJson(res, status, { message, issues })
 
     if (!isTrustedRequest(req)) {
       return sendError(403, 'Requests are only accepted from the local page editor')
@@ -178,16 +181,22 @@ function createProjectApiMiddleware() {
           return sendError(404, 'Project not found')
         }
 
+        let parsed: unknown
         try {
-          const parsed = JSON.parse(file)
-          const validation = ProjectContentSchema.safeParse(parsed)
-          if (!validation.success) {
-            return sendError(500, 'Invalid project content on disk')
-          }
-          return sendJson(res, 200, { ...validation.data, contentHash: hashContent(file) })
+          parsed = JSON.parse(file)
         } catch {
           return sendError(500, 'Unable to parse project file')
         }
+
+        const { safeParseProjectContent, getContentIssues } = await loadContentSchema()
+        const validation = safeParseProjectContent(parsed)
+        if (!validation.success) {
+          return sendError(500, 'Invalid project content on disk', getContentIssues(validation.error))
+        }
+        return sendJson(res, 200, {
+          ...keepFieldOrder(validation.data, parsed) as typeof validation.data,
+          contentHash: hashContent(file),
+        })
       }
 
       if (req.method === 'PUT') {
@@ -198,14 +207,24 @@ function createProjectApiMiddleware() {
           return sendError(400, error instanceof Error ? error.message : 'Invalid request body')
         }
 
-        const validation = ProjectContentSaveSchema.safeParse(body)
-        if (!validation.success) {
-          return sendError(400, 'Invalid project JSON')
+        const { safeParseProjectContent, getContentIssues } = await loadContentSchema()
+        const options = SaveOptionsSchema.safeParse(body)
+        if (!options.success) {
+          return sendError(400, 'Invalid project JSON', getContentIssues(options.error))
         }
 
-        const saveFileName = validation.data.sourceFileName ? normalizeProjectName(validation.data.sourceFileName) : projectName
+        const { sourceFileName, baseHash, overwrite } = options.data
+        const saveFileName = sourceFileName ? normalizeProjectName(sourceFileName) : projectName
         if (!saveFileName) {
-          return sendError(400, 'Invalid source file name')
+          return sendError(400, 'Invalid source file name', [{
+            path: 'sourceFileName',
+            message: 'Only letters, numbers, hyphens, and underscores are allowed',
+          }])
+        }
+
+        const validation = safeParseProjectContent(body)
+        if (!validation.success) {
+          return sendError(400, 'Invalid project JSON', getContentIssues(validation.error))
         }
 
         await fs.promises.mkdir(contentProjectsDir, { recursive: true })
@@ -215,7 +234,6 @@ function createProjectApiMiddleware() {
           return sendError(403, 'Forbidden')
         }
 
-        const { sourceFileName, baseHash, overwrite, ...projectContent } = validation.data
         if (!overwrite) {
           if (baseHash === undefined && existingName !== null) {
             return sendError(409, `${existingName}.json already exists.`)
@@ -228,7 +246,7 @@ function createProjectApiMiddleware() {
           }
         }
 
-        const content = `${JSON.stringify(projectContent, null, 2)}\n`
+        const content = `${JSON.stringify(keepFieldOrder(validation.data, body), null, 2)}\n`
         try {
           await writeProjectFile(savePath, content, existingName === null)
         } catch (error) {
@@ -248,10 +266,13 @@ function createProjectApiMiddleware() {
   }
 }
 
-const projectApiPlugin = {
+const projectApiPlugin: Plugin = {
   name: 'project-api-plugin',
-  configureServer(server: { middlewares: import('connect').Server }) {
-    server.middlewares.use(createProjectApiMiddleware())
+  configureServer(server) {
+    // Load the website's own schema through Vite. A normal import would make every shared component
+    // a dependency of this config, and editing one would restart the server and reload the editor.
+    const schemaPath = resolve(rootDir, 'shared/src/lib/treeSchema.ts')
+    server.middlewares.use(createProjectApiMiddleware(() => server.ssrLoadModule(schemaPath) as Promise<ContentSchema>))
   },
 }
 

@@ -258,3 +258,66 @@ test('a save that finishes after another project was opened does not affect the 
   // "second" exists on disk and the user declined, so only the first save was sent.
   assert.equal(calls.filter((c) => c.options?.method === 'PUT').length, 1);
 });
+
+const puts = (calls) => calls.filter((c) => c.options?.method === 'PUT').map((c) => JSON.parse(c.options.body));
+const setTree = (r, next) => act(async () => tree(r).props.onTreeChange(next));
+const setMetadata = (r, extra) => act(async () => r.root.findByType(MetadataPanel).props.onChange({ ...project().metadata, ...extra }));
+
+for (const [name, change, expected] of [
+  ['unknown component', (r) => setTree(r, [{ type: 'constructor' }]), /tree\.0\.type: Unknown component/],
+  ['wrong props', (r) => setTree(r, [{ type: 'Section', children: [{ type: 'Title', props: { content: 1 } }] }]), /tree\.0\.children\.0\.props\.content: .*expected string/],
+  ['child that is not allowed', (r) => setTree(r, [{ type: 'Card', children: [{ type: 'Section' }] }]), /tree\.0\.children\.0\.type: .*Expected one of: Title/],
+  ['unsupported tag', (r) => setMetadata(r, { tags: ['nope'] }), /metadata\.tags\.0/],
+  ['order that is not a number', (r) => setMetadata(r, { order: Number.NaN }), /metadata\.order/],
+]) {
+  test(`saving is stopped before any request, and works after a fix: ${name}`, async (t) => {
+    const { r, calls } = await setup(t, async (url, options) => options?.method === 'PUT' ? ok({ message: 'Saved', contentHash: 'h2' })
+      : url === '/api/projects' ? ok([{ name: 'opened-file' }]) : ok({ ...project(), contentHash: 'h1' }));
+    await act(async () => picker(r).props.onLoadProjectByName('opened-file'));
+    await change(r);
+    const edited = { tree: tree(r).props.tree, metadata: r.root.findByType(MetadataPanel).props.metadata };
+    const callsBefore = calls.length;
+    await act(async () => panel(r).props.onSaveProject());
+    assert.equal(calls.length, callsBefore);
+    assert.match(alerts(r), /Not saved/);
+    assert.match(alerts(r), expected);
+    assert.equal(tree(r).props.tree, edited.tree);
+    assert.equal(r.root.findByType(MetadataPanel).props.metadata, edited.metadata);
+
+    await setTree(r, project().tree);
+    await setMetadata(r, {});
+    await act(async () => panel(r).props.onSaveProject());
+    assert.equal(alerts(r), '');
+    const [saved] = puts(calls);
+    assert.equal(saved.sourceFileName, 'opened-file');
+    assert.equal(saved.baseHash, 'h1');
+    assert.equal(saved.overwrite, false);
+  });
+}
+
+test('an unknown component is shown as a problem and can be selected and deleted', async (t) => {
+  const { r } = await setup(t);
+  await upload(r, 'source.json', JSON.stringify(project()));
+  await setTree(r, [{ type: 'Nope' }, { type: 'Title' }]);
+  await act(async () => tree(r).props.onSelect([0]));
+  assert.match(JSON.stringify(r.toJSON()), /Unknown component\. Delete it before saving/);
+  await act(async () => r.root.findByProps({ className: 'deleteButton' }).props.onClick());
+  assert.deepEqual(tree(r).props.tree, [{ type: 'Title' }]);
+});
+
+test('field errors from the API are shown when saving and when opening', async (t) => {
+  const refused = (message, path) => ({ ok: false, status: 400, json: async () => ({ message, issues: [{ path, message: 'Wrong value' }] }) });
+  const { r } = await setup(t, async (url, options) => options?.method === 'PUT' ? refused('Invalid project JSON', 'tree.0.props')
+    : url === '/api/projects' ? ok([]) : refused('Invalid project content on disk', 'metadata.tags.0'));
+  await act(async () => picker(r).props.onLoadProjectByName('broken'));
+  assert.match(alerts(r), /Invalid project content on disk\nmetadata\.tags\.0: Wrong value/);
+  await upload(r, 'source.json', JSON.stringify(project()));
+  await act(async () => panel(r).props.onSaveProject());
+  assert.match(alerts(r), /Invalid project JSON\ntree\.0\.props: Wrong value/);
+});
+
+test('import errors name the exact field inside nested components', async (t) => {
+  const { r } = await setup(t);
+  await upload(r, 'bad.json', JSON.stringify({ ...project(), tree: [{ type: 'Section', children: [{ type: 'Title', props: { type: 'h9' } }, { type: 'Nope' }] }] }));
+  assert.match(alerts(r), /tree\.0\.children\.0\.props\.type: .*h1.*\ntree\.0\.children\.1\.type: Unknown component/);
+});

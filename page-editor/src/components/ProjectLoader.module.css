@@ -41,6 +41,8 @@
 
 .invalid {
   color: #ff8b8b;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
 .fileName {

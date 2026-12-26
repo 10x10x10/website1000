@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import type { ProjectContent } from '../lib/treeSchema'
+import type { ProjectContent } from '@1000website/shared'
 import { Field, Input, Media, TagSelector } from '@1000website/shared'
 import compStyles from './Component.module.css'
 import styles from './MetadataPanel.module.css'

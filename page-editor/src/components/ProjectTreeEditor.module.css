@@ -4,6 +4,19 @@
   justify-content: center;
 }
 
+.dropError {
+  position: sticky;
+  top: 100px;
+  z-index: 1;
+  max-width: 800px;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid #ff8b8b80;
+  border-radius: 10px;
+  background: #2a1515;
+  color: #ff8b8b;
+}
+
 .treeContainer {
   display: flex;
   flex-direction: column;

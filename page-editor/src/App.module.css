@@ -82,3 +82,10 @@ body {
     gap: 10px;
     margin-bottom: 20px;
 }
+
+.saveError {
+    max-height: 240px;
+    overflow: auto;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
