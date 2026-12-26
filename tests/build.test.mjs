@@ -84,6 +84,14 @@ test('every page has its own address and description, and a clean share image', 
   assert.ok(descriptions.every(Boolean))
 })
 
+test('every page loads the GA4 tag once', () => {
+  for (const { route, html } of pages) {
+    const tags = [...html.matchAll(/googletagmanager\.com\/gtag\/js\?id=([^"]*)"/g)].map((match) => match[1])
+    assert.deepEqual(tags, ['G-XDBFRZBRQD'], route)
+    assert.equal(html.split('gtag("config", "G-XDBFRZBRQD")').length, 2, route)
+  }
+})
+
 test('sitemap lists every page except 404, and robots.txt allows crawling', () => {
   const sitemap = fs.readFileSync(path.join(site.dist, 'sitemap.xml'), 'utf8')
   const urls = [...sitemap.matchAll(/<loc>([^<]*)<\/loc>/g)].map((match) => match[1])

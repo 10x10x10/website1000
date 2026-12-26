@@ -3,7 +3,7 @@ import { Helmet } from 'react-helmet-async'
 
 export default function HeadGoogleAnalytics() {
 
-  const id = "UA-171392879-1";
+  const id = "G-XDBFRZBRQD";
   const gaScript = `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag("js", new Date());gtag("config", "${id}");`;
 
   return (

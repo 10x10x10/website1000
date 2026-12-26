@@ -1,6 +1,7 @@
 import React, { type ComponentType, type ComponentProps } from 'react'
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
 import { HelmetProvider } from 'react-helmet-async'
+import PageViewTracker from '@src/components/PageViewTracker'
 import routes from '@src/routes'
 
 type AppProps = {
@@ -24,6 +25,7 @@ export default function App({ Router = BrowserRouter, routerProps = {}, helmetCo
     <HelmetProvider context={helmetContext}>
       <Router {...routerProps}>
         <ScrollToTop />
+        <PageViewTracker />
         <Routes>
           {routes.map(({ path, element }) => (
             <Route key={path} path={path} element={element} />
